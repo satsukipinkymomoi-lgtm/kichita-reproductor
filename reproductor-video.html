@@ -1,0 +1,27 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reproductor de vídeo</title><style>body{margin:0;background:#181512;color:white;font:14px system-ui}video{width:100%;max-height:90vh;display:block}select,p{margin:8px}</style></head><body><video id="v" controls playsinline preload="none" muted></video><label for="subs">Subtítulos:</label><select id="subs" disabled><option>Sin pistas</option></select><p id="message"></p><script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script><script>function attachPlayer(v,url,kind,tracks,onError){
+ let engine=null,select=null,detach=[];
+ function addTracks(list){tracks.replaceChildren(new Option('Desactivados','-1'));for(const t of list)tracks.add(new Option(t.label||'Subtítulo '+t.index,String(t.index)));tracks.disabled=list.length===0;}
+ function on(target,event,cb){target.addEventListener(event,cb);detach.push(()=>target.removeEventListener(event,cb));}
+ function nativeTracks(){const list=Array.from(v.textTracks);addTracks(list.map((t,i)=>({index:i,label:t.label||t.language})));select=i=>list.forEach((t,j)=>t.mode=j===i?'showing':'disabled');}
+ on(v,'error',()=>onError('Error del navegador '+(v.error?.code??'desconocido')));
+ if(kind==='DASH'){
+  if(!window.dashjs)throw Error('No se cargó dash.js.');
+  engine=dashjs.MediaPlayer().create();
+  engine.on(dashjs.MediaPlayer.events.ERROR,e=>onError('DASH '+(e.error?.code??'desconocido')));
+  engine.on(dashjs.MediaPlayer.events.TEXT_TRACKS_ADDED,e=>addTracks((e.tracks||[]).map(t=>({index:t.index,label:t.lang||t.label}))));
+  select=i=>engine.setTextTrack(i);engine.initialize(v,url,false);
+ } else if(kind==='HLS'&&window.Hls&&Hls.isSupported()){
+  engine=new Hls({enableWorker:true});
+  engine.on(Hls.Events.ERROR,(_,d)=>{if(d.fatal)onError('HLS: '+(d.details||d.type||'error'));});
+  engine.on(Hls.Events.SUBTITLE_TRACKS_UPDATED,(_,d)=>addTracks((d.subtitleTracks||[]).map((t,i)=>({index:i,label:t.name||t.lang}))));
+  select=i=>{engine.subtitleDisplay=i>=0;engine.subtitleTrack=i;};
+  engine.loadSource(url);engine.attachMedia(v);
+ } else {
+  if(kind==='HLS'&&!v.canPlayType('application/vnd.apple.mpegurl'))throw Error('No se cargó HLS.js o el navegador no admite HLS.');
+  on(v.textTracks,'addtrack',nativeTracks);on(v.textTracks,'removetrack',nativeTracks);
+  v.src=url;v.load();
+ }
+ tracks.onchange=()=>{try{select?.(Number(tracks.value));}catch{}};
+ return {stop(){detach.forEach(f=>f());tracks.onchange=null;try{if(kind==='DASH')engine?.reset();else if(engine)engine.destroy();}catch{}v.pause();v.removeAttribute('src');v.load();}};
+}
+try{attachPlayer(document.getElementById("v"),"https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8","HLS",document.getElementById("subs"),e=>document.getElementById("message").textContent=e);}catch(e){document.getElementById("message").textContent=e.message;}</script></body></html>
